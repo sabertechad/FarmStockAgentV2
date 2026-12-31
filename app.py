@@ -10,53 +10,47 @@ st.set_page_config(page_title="Farm Stock Agent", page_icon="🌱", layout="wide
 
 night_mode = st.toggle("🌙 Mode nuit", value=False, key="farm_night_mode")
 if night_mode:
-    st.markdown("""
-    <style>
-    .stApp { background: #101b17; color: #edf5ef; }
-    [data-testid="stHeader"] { background: rgba(16,27,23,.85); }
-    [data-testid="stSidebar"] { background: #172820; }
-    [data-testid="stMetric"] { background: #1d3529; padding: 14px; border-radius: 12px; }
-    div[data-testid="stDataFrame"], div[data-testid="stTable"] { border: 1px solid #355444; border-radius: 10px; }
-    </style>
-    """, unsafe_allow_html=True)
+    page_bg, panel_bg, text_color, muted, border = "#101a16", "#192820", "#edf5ef", "#a8b9ae", "#30483b"
 else:
-    st.markdown("""
-    <style>
-    .stApp { background: #f6f8f2; }
-    [data-testid="stMetric"] { background: #edf3e9; padding: 14px; border-radius: 12px; }
-    </style>
-    """, unsafe_allow_html=True)
+    page_bg, panel_bg, text_color, muted, border = "#f4f7f2", "#ffffff", "#1d3026", "#68796f", "#dce6dd"
 
-st.markdown("""
+st.markdown(f"""
 <style>
-.farm-life { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 999; }
-.farm-bee { position: absolute; top: 16%; left: -55px; font-size: 25px; animation: bee-fly 34s linear infinite; }
-.farm-butterfly { position: absolute; top: 62%; left: -55px; font-size: 27px; animation: butterfly-fly 43s linear infinite; animation-delay: 11s; }
-.farm-drop { position: absolute; top: -25px; right: 8%; opacity: 0; font-size: 17px; animation: water-fall 9s ease-in infinite; }
-.farm-drop.two { right: 15%; animation-delay: 4.5s; }
-@keyframes bee-fly {
-  0% { transform: translate(0,0); } 25% { transform: translate(28vw,24px); }
-  50% { transform: translate(58vw,-15px); } 75% { transform: translate(88vw,20px); }
-  100% { transform: translate(115vw,0); }
-}
-@keyframes butterfly-fly {
-  0% { transform: translate(0,0) rotate(0); } 35% { transform: translate(38vw,-42px) rotate(10deg); }
-  70% { transform: translate(78vw,18px) rotate(-10deg); } 100% { transform: translate(115vw,-20px); }
-}
-@keyframes water-fall {
-  0% { transform: translateY(0); opacity: 0; } 20% { opacity: .55; }
-  85% { opacity: .55; } 100% { transform: translateY(85vh); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) { .farm-life { display: none; } }
+:root {{ color-scheme: {'dark' if night_mode else 'light'}; }}
+.stApp {{ background: {page_bg}; color: {text_color}; }}
+[data-testid="stHeader"] {{ background: transparent; }}
+.block-container {{ padding-top: 1.6rem; padding-bottom: 3rem; max-width: 1450px; }}
+[data-testid="stSidebar"] {{ background: {panel_bg}; }}
+[data-testid="stMetric"] {{ background: {panel_bg}; border: 1px solid {border}; padding: 16px 18px; border-radius: 15px; }}
+[data-testid="stMetricLabel"] {{ color: {muted}; font-weight: 600; }}
+[data-testid="stMetricValue"] {{ color: {text_color}; font-weight: 750; }}
+div[data-testid="stDataFrame"], div[data-testid="stTable"] {{ border: 1px solid {border}; border-radius: 12px; overflow: hidden; }}
+div[data-testid="stExpander"] {{ border: 1px solid {border}; border-radius: 12px; }}
+.stButton > button, .stDownloadButton > button {{ border-radius: 10px; font-weight: 650; min-height: 2.7rem; }}
+div[data-testid="stFileUploader"] {{ background: {panel_bg}; border: 1px dashed {border}; padding: 12px; border-radius: 14px; }}
+.farm-hero {{ background: linear-gradient(115deg, #173d2b, #286447); color: white; padding: 25px 28px; border-radius: 18px; margin: 4px 0 22px 0; box-shadow: 0 8px 24px rgba(17,54,35,.12); }}
+.farm-hero h1 {{ color: white; font-size: 2rem; margin: 0 0 5px 0; letter-spacing: -.5px; }}
+.farm-hero p {{ color: #d8e9dd; margin: 0; font-size: .96rem; }}
+.section-kicker {{ color: {muted}; font-size: .78rem; text-transform: uppercase; letter-spacing: .12em; font-weight: 750; margin-bottom: 4px; }}
+.farm-life {{ position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 999; opacity: .45; }}
+.farm-bee {{ position: absolute; top: 16%; left: -55px; font-size: 21px; animation: bee-fly 42s linear infinite; }}
+.farm-butterfly {{ position: absolute; top: 68%; left: -55px; font-size: 23px; animation: butterfly-fly 50s linear infinite; animation-delay: 13s; }}
+.farm-drop {{ position: absolute; top: -25px; right: 8%; opacity: 0; font-size: 15px; animation: water-fall 12s ease-in infinite; }}
+.farm-drop.two {{ right: 15%; animation-delay: 6s; }}
+@keyframes bee-fly {{ 0% {{ transform: translate(0,0); }} 50% {{ transform: translate(58vw,-12px); }} 100% {{ transform: translate(115vw,0); }} }}
+@keyframes butterfly-fly {{ 0% {{ transform: translate(0,0); }} 50% {{ transform: translate(58vw,-30px) rotate(8deg); }} 100% {{ transform: translate(115vw,-10px); }} }}
+@keyframes water-fall {{ 0% {{ transform: translateY(0); opacity: 0; }} 20% {{ opacity: .35; }} 85% {{ opacity: .35; }} 100% {{ transform: translateY(85vh); opacity: 0; }} }}
+@media (prefers-reduced-motion: reduce) {{ .farm-life {{ display: none; }} }}
 </style>
 <div class="farm-life">
   <span class="farm-bee">🐝</span><span class="farm-butterfly">🦋</span>
   <span class="farm-drop">💧</span><span class="farm-drop two">💧</span>
 </div>
+<div class="farm-hero">
+  <h1>🌱 Farm Stock Agent</h1>
+  <p>Centre de pilotage agricole · Contrôle des stocks · Analyse des consommations · Suivi Journalier & FIFO</p>
+</div>
 """, unsafe_allow_html=True)
-
-st.title("🌱 Farm Stock Agent")
-st.caption("Gestion agricole des stocks • Contrôle Stock vs Campogest • Journalier / FIFO")
 
 CATALOGUE_FILE = "catalogue_produits.csv"
 MODES = ["Journalier", "FIFO", "À définir"]
@@ -355,7 +349,7 @@ def read_catalogue_file():
     return None
 
 
-st.markdown("### 1. Importer les fichiers")
+st.markdown("### 1. Import des données")
 left, right = st.columns(2)
 with left: stock_file = st.file_uploader("Stock de la ferme (.xlsx / .xlsm)", type=["xlsx", "xlsm"])
 with right: conso_file = st.file_uploader("Campogest (.xls / .xlsx)", type=["xls", "xlsx"])
@@ -377,7 +371,7 @@ if stock_file and conso_file:
         month_end = (period + 1).to_timestamp().date() - pd.Timedelta(days=1)
         base = read_catalogue_file()
         detected = make_catalogue(stock_data, conso_farm, base)
-        st.markdown("### 4. Catalogue et modes de contrôle")
+        st.markdown("### 4. Paramétrage des produits")
         st.caption("Les produits nouvellement détectés restent « À définir ». Modifiez les modes avant l'analyse.")
         edited = st.data_editor(detected, use_container_width=True, hide_index=True, num_rows="dynamic",
             column_config={"Code produit": st.column_config.TextColumn(disabled=True),
@@ -388,7 +382,7 @@ if stock_file and conso_file:
         csv_bytes = edited.to_csv(index=False).encode("utf-8-sig")
         st.download_button("Télécharger le catalogue mis à jour (CSV)", csv_bytes, "catalogue_produits.csv", "text/csv")
         st.info("Pour conserver vos changements après une nouvelle session : téléchargez ce CSV puis remplacez catalogue_produits.csv dans le dépôt GitHub FarmStockAgentV2.")
-        st.markdown("### 5. Période et règles de contrôle")
+        st.markdown("### 5. Paramètres de contrôle")
         available_dates = conso_farm["Date"].dropna()
         latest_date = min(available_dates.max().date(), month_end)
         first_date = max(month_start, available_dates.min().date())
@@ -423,11 +417,47 @@ if stock_file and conso_file:
         if "result_v2" in st.session_state:
             (anomalies, stock_month, conso_month, fifo_tracking, fifo_summary), rfarm, rstart, rend, used_catalogue = st.session_state["result_v2"]
             if rfarm == farm and rstart == month_start and rend == control_date:
+                st.markdown("### Vue d'ensemble")
                 a, b, c, d = st.columns(4)
-                a.metric("Lignes Stock", len(stock_month))
-                b.metric("Lignes Campogest", len(conso_month))
-                c.metric("Produits classés", int(used_catalogue["Mode de contrôle"].isin(["Journalier", "FIFO"]).sum()))
-                d.metric("Alertes", len(anomalies))
+                a.metric("📦 Lignes Stock", f"{len(stock_month):,}".replace(",", " "))
+                b.metric("🧾 Lignes Campogest", f"{len(conso_month):,}".replace(",", " "))
+                c.metric("🌿 Produits contrôlés", int(used_catalogue["Mode de contrôle"].isin(["Journalier", "FIFO"]).sum()))
+                d.metric("🚨 Alertes à examiner", len(anomalies))
+
+                # Visual dashboard: daily flow and products with the largest movements.
+                chart_left, chart_right = st.columns([1.35, 1])
+                with chart_left:
+                    st.markdown("#### 📈 Évolution quotidienne")
+                    daily_stock = stock_month.groupby("Date")["Sortie Stock"].sum().rename("Sortie Stock")
+                    daily_conso = conso_month.groupby("Date")["Consommation"].sum().rename("Campogest")
+                    daily_chart = pd.concat([daily_stock, daily_conso], axis=1).fillna(0).sort_index()
+                    if not daily_chart.empty:
+                        st.line_chart(daily_chart, use_container_width=True)
+                    else:
+                        st.caption("Aucune donnée quotidienne à afficher.")
+                with chart_right:
+                    st.markdown("#### 🎯 Répartition des alertes")
+                    if anomalies.empty:
+                        st.success("Aucune anomalie au-dessus des seuils choisis.")
+                    elif "Statut" in anomalies.columns:
+                        status_chart = anomalies["Statut"].value_counts().rename_axis("Statut").to_frame("Nombre")
+                        st.bar_chart(status_chart, use_container_width=True)
+                    else:
+                        st.caption("Aucun statut disponible pour le graphique.")
+
+                st.markdown("#### 📊 Produits avec les mouvements les plus élevés")
+                product_stock = stock_month.groupby("Produit Stock")["Sortie Stock"].sum()
+                product_conso = conso_month.groupby("Produit Campogest")["Consommation"].sum()
+                product_stock.index = product_stock.index.map(norm)
+                product_conso.index = product_conso.index.map(norm)
+                product_chart = pd.concat([product_stock, product_conso], axis=1).fillna(0)
+                product_chart.columns = ["Sortie Stock", "Campogest"]
+                product_chart["Total mouvement"] = product_chart.sum(axis=1)
+                product_chart = product_chart.sort_values("Total mouvement", ascending=False).head(10).drop(columns=["Total mouvement"])
+                if not product_chart.empty:
+                    st.bar_chart(product_chart, use_container_width=True)
+                else:
+                    st.caption("Aucun mouvement produit à afficher.")
                 st.markdown("### Résumé FIFO")
                 if fifo_summary.empty:
                     st.caption("Aucun produit FIFO classé sur cette période.")
