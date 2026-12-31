@@ -385,6 +385,18 @@ with st.sidebar:
     st.markdown("## Farm Stock Agent Pro")
     dark = st.toggle("Mode sombre", key="theme_dark")
     page = st.radio("Navigation", list(PAGES), format_func=lambda p: f":material/{PAGES[p]}: {p}", label_visibility="collapsed")
+    # Uploaders toujours montés dans la sidebar : le changement de page ne les détruit pas.
+    with st.expander("📁 Fichiers chargés", expanded=False):
+        stock_file = st.file_uploader(
+            "Stock de la ferme (.xlsx / .xlsm)", type=["xlsx", "xlsm"], key="stock_upload",
+            help="Le fichier reste chargé pendant la navigation."
+        )
+        conso_file = st.file_uploader(
+            "Campogest (.xls / .xlsx)", type=["xls", "xlsx"], key="conso_upload",
+            help="Le fichier reste chargé pendant la navigation."
+        )
+        st.button("Retirer le Stock chargé", key="remove_stock_file", on_click=clear_stock_upload, disabled=ss.stock is None, use_container_width=True)
+        st.button("Retirer le Campogest", key="remove_conso_file", on_click=clear_conso_upload, disabled=ss.conso is None, use_container_width=True)
 
 T = dict(bg="#111c18", side="#16251f", card="#1b2d25", text="#e8f1ea", muted="#9db5a6", line="#30493c", accent="#6fc28b", on="#0f1d16") if dark else \
     dict(bg="#f4f6f1", side="#e9eee4", card="#ffffff", text="#17271e", muted="#5a6e61", line="#d5ded2", accent="#2f6f47", on="#ffffff")
@@ -445,25 +457,7 @@ def chart(fig, title):
 
 st.title(page if page != "Dashboard" else "Farm Stock Agent Pro")
 
-# Les uploaders restent montés pendant la navigation. Ils sont masqués hors de la page Import,
-# afin de conserver exactement la navigation et les icônes existantes.
-if page != "Import des fichiers":
-    st.markdown("<style>[st-key='persistent_upload_controls']{display:none!important}</style>", unsafe_allow_html=True)
-
-with st.container(key="persistent_upload_controls"):
-    if page == "Import des fichiers":
-        st.caption("Deux zones d'import séparées : déposez chaque fichier Excel dans sa zone, ou utilisez le bouton Parcourir.")
-    left, right = st.columns(2)
-    stock_file = left.file_uploader(
-        "Stock de la ferme (.xlsx / .xlsm)", type=["xlsx", "xlsm"],
-        key="stock_upload", help="Glissez-déposez votre fichier Excel dans cette zone ou cliquez sur Parcourir."
-    )
-    conso_file = right.file_uploader(
-        "Campogest (.xls / .xlsx)", type=["xls", "xlsx"],
-        key="conso_upload", help="Glissez-déposez votre fichier Excel dans cette zone ou cliquez sur Parcourir."
-    )
-    left.button("Retirer le Stock chargé", key="remove_stock_file", on_click=clear_stock_upload, disabled=ss.stock is None, use_container_width=True)
-    right.button("Retirer le Campogest chargé", key="remove_conso_file", on_click=clear_conso_upload, disabled=ss.conso is None, use_container_width=True)
+# Les uploaders sont dans la sidebar et restent montés quelle que soit la page.
 
 # Lecture uniquement quand un nouveau fichier est déposé. Les données analysées restent dans session_state.
 for kind, f, loader in (("stock", stock_file, load_stock), ("conso", conso_file, load_conso)):
@@ -485,7 +479,9 @@ for kind, f, loader in (("stock", stock_file, load_stock), ("conso", conso_file,
         st.error(f"Impossible de lire {f.name} : {exc}")
 
 if page == "Import des fichiers":
-    for kind, col in (("stock", left), ("conso", right)):
+    st.caption("Déposez les deux fichiers dans le panneau latéral « Fichiers chargés ». Ils restent disponibles pendant la navigation.")
+    c1, c2 = st.columns(2)
+    for kind, col in (("stock", c1), ("conso", c2)):
         if ss[kind] is not None:
             d = ss[kind][0] if kind == "stock" else ss[kind]
             col.success(f"{ss.names[kind + '_name']} : {len(d)} lignes, du {d['Date'].min():%d/%m/%Y} au {d['Date'].max():%d/%m/%Y}")
