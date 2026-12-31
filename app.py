@@ -384,7 +384,7 @@ PAGES = {"Dashboard": "dashboard", "Import des fichiers": "upload_file", "Analys
 with st.sidebar:
     st.markdown("## Farm Stock Agent Pro")
     dark = st.toggle("Mode sombre", key="theme_dark")
-    page = st.radio("Navigation", list(PAGES), format_func=lambda p: f":material/{PAGES[p]}: {p}", label_visibility="collapsed")
+    selected_page = st.radio("Navigation", list(PAGES), key="page_navigation", format_func=lambda p: f":material/{PAGES[p]}: {p}", label_visibility="collapsed")
     # Uploaders toujours montés dans la sidebar : le changement de page ne les détruit pas.
     with st.expander("📁 Fichiers chargés", expanded=False):
         stock_file = st.file_uploader(
@@ -455,7 +455,7 @@ def chart(fig, title):
     st.plotly_chart(fig, width="stretch", theme=None)
 
 
-st.title(page if page != "Dashboard" else "Farm Stock Agent Pro")
+st.title(selected_page if selected_page != "Dashboard" else "Farm Stock Agent Pro")
 
 # Les uploaders sont dans la sidebar et restent montés quelle que soit la page.
 
@@ -478,7 +478,7 @@ for kind, f, loader in (("stock", stock_file, load_stock), ("conso", conso_file,
         ss.names.pop(kind, None)
         st.error(f"Impossible de lire {f.name} : {exc}")
 
-if page == "Import des fichiers":
+if selected_page == "Import des fichiers":
     st.caption("Déposez les deux fichiers dans le panneau latéral « Fichiers chargés ». Ils restent disponibles pendant la navigation.")
     c1, c2 = st.columns(2)
     for kind, col in (("stock", c1), ("conso", c2)):
@@ -516,14 +516,14 @@ if ready:
         ss.catalogue = {"base": c.copy(), "now": c.copy()}
         ss.catalogue_signature = catalogue_signature
     cat = ss.catalogue
-    if page != "Catalogue produits": cat["base"] = cat["now"]
+    if selected_page != "Catalogue produits": cat["base"] = cat["now"]
     signature = (farm, month_start, control, ss.tolerance, ss.review, ss.critical, cat["now"].to_csv(index=False))
-elif page not in ("Import des fichiers", "Paramètres"):
+elif selected_page not in ("Import des fichiers", "Paramètres"):
     st.info("Ouvrez « Import des fichiers » et ajoutez le Stock et le Campogest pour commencer.")
 
 res = ss.result if ready and ss.result and ss.result["sig"] == signature else None
 stale_result = bool(ready and ss.result and ss.result["sig"][:3] == signature[:3] and ss.result["sig"] != signature)
-if ready and page in ("Dashboard", "Analyse Stock vs Campogest"):
+if ready and selected_page in ("Dashboard", "Analyse Stock vs Campogest"):
     if stale_result:
         st.warning("Le catalogue ou les seuils ont changé depuis la dernière analyse. Relancez l'analyse pour actualiser les résultats.")
     st.caption(f"Ferme {farm} · du {month_start:%d/%m/%Y} au {control:%d/%m/%Y} · " + (f"analysé le {res['when']}" if res else "pas encore analysé"))
@@ -545,7 +545,7 @@ if res:
     status["Anomalies Journalier"] = int(daily["Produit"].nunique()) if not daily.empty else 0
     colors = {"Conforme": "#3f9b63", "À vérifier": "#d99a1e", "Écart important": "#d9534f", "Anomalies Journalier": "#8a6bbf", "À définir": "#8b968f"}
 
-if page == "Dashboard" and ready:
+if selected_page == "Dashboard" and ready:
     st.write("Contrôle des stocks de la ferme face aux consommations Campogest.")
     if not res:
         st.info("Lancez l'analyse pour afficher les indicateurs.")
@@ -567,7 +567,7 @@ if page == "Dashboard" and ready:
                 top = conso_month[conso_month["Unité Campogest"].eq(unit)].groupby("Produit Campogest", as_index=False)["Consommation"].sum().nlargest(10, "Consommation")
                 chart(px.bar(top.iloc[::-1], x="Consommation", y="Produit Campogest", orientation="h", color_discrete_sequence=[T["accent"]]), f"10 premières consommations ({unit or 'sans unité'})")
 
-if page == "Analyse Stock vs Campogest" and res:
+if selected_page == "Analyse Stock vs Campogest" and res:
     names = dict(zip(used["Produit"].map(norm), used["Produit"]))
     if evaluated:
         k = st.selectbox("Produit", sorted(evaluated), format_func=lambda x: names.get(x, x), key="analysis_product")
@@ -576,11 +576,11 @@ if page == "Analyse Stock vs Campogest" and res:
         chart(px.bar(d, x="Date", y=["Sortie Stock", "Consommation"], barmode="group", color_discrete_sequence=[T["accent"], "#d99a1e"]), "Sorties Stock et consommation Campogest par jour")
         table(d)
 
-if page == "Suivi Journalier" and res:
+if selected_page == "Suivi Journalier" and res:
     st.write("Seuls les écarts au-dessus de la tolérance sont listés.")
     table(daily)
 
-if page == "Suivi FIFO" and res:
+if selected_page == "Suivi FIFO" and res:
     st.info("Le contrôle FIFO est cumulatif depuis le début du mois sélectionné jusqu'à la date d'arrêté. Vérifiez que le fichier Stock importé couvre toute cette période.")
     table(fifo_summary)
     if not fifo_tracking.empty:
@@ -589,7 +589,7 @@ if page == "Suivi FIFO" and res:
         chart(px.line(d, x="Date", y=["Sortie Stock cumulée", "Consommation cumulée", "Solde FIFO disponible"], markers=True), "Évolution FIFO")
         with st.expander("Suivi détaillé"): table(d)
 
-if page == "Catalogue produits" and ready:
+if selected_page == "Catalogue produits" and ready:
     st.caption("Catalogue commun à toutes les fermes. Les réglages enregistrés restent fixes pour les prochaines analyses. Les nouveaux produits apparaissent une seule fois avec le mode « À définir ».")
     edited = st.data_editor(cat["base"], width="stretch", hide_index=True, num_rows="dynamic",
         column_config={"Code produit": st.column_config.TextColumn(disabled=True),
@@ -602,7 +602,7 @@ if page == "Catalogue produits" and ready:
     st.download_button("Télécharger le catalogue permanent (CSV)", edited.to_csv(index=False).encode("utf-8-sig"), "catalogue_produits.csv", "text/csv")
     st.info("Important : téléchargez ce CSV et remplacez catalogue_produits.csv à la racine du dépôt GitHub une seule fois après vos réglages. Ensuite les modes et les noms alternatifs seront rechargés automatiquement à chaque nouvelle session et appliqués à toutes les fermes.")
 
-if page == "Anomalies et alertes" and res:
+if selected_page == "Anomalies et alertes" and res:
     d = pd.DataFrame({"Statut": list(status)[2:], "Produits": list(status.values())[2:]})
     d.loc[len(d)] = ["Conforme", status["Conforme"]]
     chart(px.bar(d, x="Statut", y="Produits", color="Statut", color_discrete_map=colors), "Répartition des alertes")
@@ -610,7 +610,7 @@ if page == "Anomalies et alertes" and res:
     else: table(anomalies)
     with st.expander(f"Produits à définir ({len(undefined)})"): table(undefined[["Produit", "Catégorie", "Mode de contrôle"]])
 
-if page == "Rapports et export Excel" and res:
+if selected_page == "Rapports et export Excel" and res:
     out = io.BytesIO()
     with pd.ExcelWriter(out, engine="openpyxl") as writer:
         for sheet, d in (("Anomalies", anomalies), ("Resume FIFO", fifo_summary), ("Stock période", stock_month), ("Campogest période", conso_month),
@@ -618,10 +618,10 @@ if page == "Rapports et export Excel" and res:
             d.to_excel(writer, sheet_name=sheet, index=False)
     st.download_button("Télécharger le rapport Excel", out.getvalue(), f"Controle_{farm}_{month_start:%Y_%m}_au_{control:%Y%m%d}.xlsx",
                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-elif ready and not res and page not in ("Dashboard", "Analyse Stock vs Campogest", "Import des fichiers", "Catalogue produits", "Paramètres"):
+elif ready and not res and selected_page not in ("Dashboard", "Analyse Stock vs Campogest", "Import des fichiers", "Catalogue produits", "Paramètres"):
     st.info("Aucun résultat : lancez l'analyse depuis le Dashboard.")
 
-if page == "Paramètres":
+if selected_page == "Paramètres":
     st.number_input("Tolérance absolue Journalier (unité du produit)", min_value=0.0, step=0.001, format="%.3f", key="tolerance")
     st.number_input("FIFO : seuil À vérifier (%)", min_value=0.0, max_value=50.0, step=1.0, key="review")
     st.number_input("FIFO : seuil Écart important (%)", min_value=0.1, max_value=100.0, step=1.0, key="critical")
