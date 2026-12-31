@@ -360,7 +360,7 @@ def read_catalogue_file():
 # ───────────── Interface (aucune règle de calcul ci-dessous) ─────────────
 ss = st.session_state
 for k, v in {"theme_dark": False, "tolerance": 0.001, "review": 5.0, "critical": 10.0, "anim": False,
-             "stock": None, "conso": None, "names": {}, "cats": {}, "result": None, "farm": None, "period": None, "control": None}.items():
+             "stock": None, "conso": None, "names": {}, "cats": {}, "result": None, "farm": None, "period": None, "start_date": None, "control": None}.items():
     ss.setdefault(k, v)
 for k in ("theme_dark", "tolerance", "review", "critical", "anim"):
     ss[k] = ss[k]  # conserve les réglages quand on change de page
@@ -450,14 +450,11 @@ def chart(fig, title):
 
 st.title(page if page != "Dashboard" else "Farm Stock Agent Pro")
 
-# Les uploaders restent montés pendant la navigation. Ils sont masqués hors de la page Import,
-# afin de conserver exactement la navigation et les icônes existantes.
-if page != "Import des fichiers":
-    st.markdown("<style>[st-key='persistent_upload_controls']{display:none!important}</style>", unsafe_allow_html=True)
-
-with st.container(key="persistent_upload_controls"):
-    if page == "Import des fichiers":
-        st.caption("Deux zones d'import séparées : déposez chaque fichier Excel dans sa zone, ou utilisez le bouton Parcourir.")
+# Les zones d'import sont affichées uniquement sur leur page.
+# Les données déjà lues restent dans session_state pendant la navigation.
+stock_file = conso_file = None
+if page == "Import des fichiers":
+    st.caption("Deux zones d'import séparées : déposez chaque fichier Excel dans sa zone, ou utilisez le bouton Parcourir.")
     left, right = st.columns(2)
     stock_file = left.file_uploader(
         "Stock de la ferme (.xlsx / .xlsm)", type=["xlsx", "xlsm"],
@@ -515,9 +512,25 @@ if ready:
         period = st.selectbox("Mois à contrôler", periods, key="period", format_func=lambda p: p.strftime("%m/%Y"))
         month_start = period.to_timestamp().date()
         month_end = (period + 1).to_timestamp().date() - pd.Timedelta(days=1)
-        first = max(month_start, conso_farm["Date"].min().date())
-        if not ss.control or not first <= ss.control <= month_end: ss.control = min(conso_farm["Date"].max().date(), month_end)
-        control = st.date_input("Date d'arrêté", key="control", min_value=first, max_value=month_end)
+        default_end = min(conso_farm["Date"].max().date(), month_end)
+
+        # L'utilisateur choisit librement les deux dates dans le mois sélectionné.
+        if not ss.start_date or not month_start <= ss.start_date <= month_end:
+            ss.start_date = month_start
+        if not ss.control or not month_start <= ss.control <= month_end:
+            ss.control = max(month_start, default_end)
+        if ss.control < ss.start_date:
+            ss.control = ss.start_date
+
+        date_cols = st.columns(2)
+        start_date = date_cols[0].date_input(
+            "Date début", key="start_date", min_value=month_start, max_value=month_end
+        )
+        if ss.control < start_date:
+            ss.control = start_date
+        control = date_cols[1].date_input(
+            "Date fin", key="control", min_value=start_date, max_value=month_end
+        )
     # One shared catalogue for every farm: product mode and aliases are not farm-specific.
     catalogue_signature = (ss.names.get("stock"), ss.names.get("conso"))
     if ss.get("catalogue_signature") != catalogue_signature or "catalogue" not in ss:
@@ -526,20 +539,22 @@ if ready:
         ss.catalogue_signature = catalogue_signature
     cat = ss.catalogue
     if page != "Catalogue produits": cat["base"] = cat["now"]
-    signature = (farm, month_start, control, ss.tolerance, ss.review, ss.critical, cat["now"].to_csv(index=False))
+    signature = (farm, start_date, control, ss.tolerance, ss.review, ss.critical, cat["now"].to_csv(index=False))
 elif page not in ("Import des fichiers", "Paramètres"):
     st.info("Ouvrez « Import des fichiers » et ajoutez le Stock et le Campogest pour commencer.")
 
 res = ss.result if ready and ss.result and ss.result["sig"] == signature else None
 stale_result = bool(ready and ss.result and ss.result["sig"][:3] == signature[:3] and ss.result["sig"] != signature)
-if ready and page in ("Dashboard", "Analyse Stock vs Campogest"):
+if ready and page in ("Dashboard", "Analyse Stock vs Campogest", "Import des fichiers"):
     if stale_result:
         st.warning("Le catalogue ou les seuils ont changé depuis la dernière analyse. Relancez l'analyse pour actualiser les résultats.")
-    st.caption(f"Ferme {farm} · du {month_start:%d/%m/%Y} au {control:%d/%m/%Y} · " + (f"analysé le {res['when']}" if res else "pas encore analysé"))
+    st.caption(f"Ferme {farm} · du {start_date:%d/%m/%Y} au {control:%d/%m/%Y} · " + (f"analysé le {res['when']}" if res else "pas encore analysé"))
     if st.button("Lancer l'analyse", type="primary", disabled=ss.critical <= ss.review):
-        out = compare_month(stock_data, conso_farm, cat["now"], farm, month_start, control, ss.tolerance, ss.review, ss.critical)
+        out = compare_month(stock_data, conso_farm, cat["now"], farm, start_date, control, ss.tolerance, ss.review, ss.critical)
         ss.result = {"data": out, "sig": signature, "cat": cat["now"].copy(), "when": f"{datetime.now():%d/%m/%Y à %H:%M}"}
         st.rerun()
+    if page == "Import des fichiers" and res:
+        st.success("Analyse terminée. Vous pouvez consulter les résultats dans Dashboard ou Anomalies et alertes.")
 if res:
     anomalies, stock_month, conso_month, fifo_tracking, fifo_summary = res["data"]
     used = res["cat"]
@@ -590,7 +605,7 @@ if page == "Suivi Journalier" and res:
     table(daily)
 
 if page == "Suivi FIFO" and res:
-    st.info("Le contrôle FIFO est cumulatif depuis le début du mois sélectionné jusqu'à la date d'arrêté. Vérifiez que le fichier Stock importé couvre toute cette période.")
+    st.info("Le contrôle FIFO est cumulatif depuis la date de début choisie jusqu'à la date de fin choisie. Vérifiez que le fichier Stock importé couvre toute cette période.")
     table(fifo_summary)
     if not fifo_tracking.empty:
         p = st.selectbox("Produit", sorted(fifo_tracking["Produit"].unique()), key="fifo_product")
@@ -639,7 +654,7 @@ if page == "Paramètres":
     st.markdown("""
 **Règles appliquées**
 - **Journalier** : sorties Stock et consommations Campogest comparées à la même date.
-- **FIFO** : cumul depuis le début du mois jusqu'à la date d'arrêté, un seul statut par produit. Les fichiers importés doivent couvrir toute cette période.
+- **FIFO** : cumul depuis la date de début choisie jusqu'à la date de fin choisie, un seul statut par produit. Les fichiers importés doivent couvrir toute cette période.
 - **Conforme** : écart inférieur ou égal au seuil de vérification. **À vérifier** : jusqu'au seuil important. **Écart important** : au-delà.
 - **À définir** : aucun contrôle tant que le mode n'est pas choisi.
 """)
