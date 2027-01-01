@@ -12,7 +12,7 @@ st.set_page_config(page_title="Farm Stock Agent Pro", page_icon=":material/agric
 
 CATALOGUE_FILE = "catalogue_produits.csv"
 MODES = ["Journalier", "FIFO", "À définir"]
-FIFO_DEFAULTS = {"SULFATE POTASSIQUE", "SULFATE DE POTASSE", "SEQUESTRENE", "SULFATE DE CUIVRE", "MAHAMIX", "OLIGO MIX EDTA", "OLIGO MIX", "ACIDE NITRIQUE", "ACIDE PHOSPHORIQUE", "NITRATO AMONICO", "NITRATO DE CALCIO", "NITRATO POTASICO"}
+FIFO_DEFAULTS = {"SULFATE POTASSIQUE", "SULFATE DE POTASSE", "SEQUESTRENE", "SULFATE DE CUIVRE", "MAHAMIX", "OLIGO MIX EDTA"}
 DAILY_DEFAULTS = {"UREA 46%", "UREE 46%", "VIVOSOL"}
 
 
@@ -59,105 +59,149 @@ def stock_date(ws, rows):
 
 
 def load_stock(upload):
-    wb = load_workbook(io.BytesIO(upload.getvalue()), read_only=True, data_only=True)
-    records, notes, unresolved = [], [], []
+    """Read every recognizable stock table in every worksheet, not just the first table."""
+    raw = upload.getvalue()
+    wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    records, notes = [], []
     sheet_days = {}
-    # First pass: establish year for F09 tab names that do not carry one.
     for ws in wb.worksheets:
-        top = list(ws.iter_rows(min_row=1, max_row=min(7, ws.max_row), values_only=True))
+        top = list(ws.iter_rows(min_row=1, max_row=min(12, ws.max_row), values_only=True))
         d = stock_date(ws, top)
-        if d is not None: sheet_days[ws.title] = d
+        if d is not None:
+            sheet_days[ws.title] = d
     years = [d.year for d in sheet_days.values()]
     inferred_year = max(set(years), key=years.count) if years else datetime.now().year
+
     for ws in wb.worksheets:
-        top = list(ws.iter_rows(min_row=1, max_row=min(8, ws.max_row), values_only=True))
-        day = sheet_days.get(ws.title)
-        if day is None:
+        max_col = ws.max_column or 1
+        rows = ws.iter_rows(min_row=1, values_only=True)
+        current_header = None
+        current_day = sheet_days.get(ws.title)
+        if current_day is None:
             m = re.search(r"^(\d{1,2})-(\d{1,2})", ws.title.strip())
             if m:
                 dd, mm = map(int, m.groups())
-                try: day = pd.Timestamp(date(inferred_year, mm, dd))
+                try: current_day = pd.Timestamp(date(inferred_year, mm, dd))
                 except ValueError: pass
-        header_idx = None
-        for i, row in enumerate(top):
-            joined = " ".join(norm(v) for v in row if v is not None)
-            if "DESIGNATIONS" in joined and ("STOCK" in joined or "SORTIE" in joined):
-                header_idx = i
-                break
-        if header_idx is None:
-            notes.append(f"{ws.title}: en-tête DESIGNATIONS introuvable")
-            continue
-        if day is None:
-            notes.append(f"{ws.title}: date introuvable")
-            continue
-        header = [norm(v) for v in top[header_idx]]
-        def col_contains(*terms, default=None):
-            for j, h in enumerate(header):
-                if all(t in h for t in terms): return j
-            return default
-        product_col = col_contains("DESIGNATIONS", default=0)
-        unit_col = col_contains("U M", default=1)
-        # F22 stock sheets use abbreviated headers: S.INITIAL and S.FINAL.
-        # After normalization these become "S INITIAL" and "S FINAL".
-        # The columns are C (index 2) and G (index 6), not H (index 7).
-        opening_col = next((j for j, h in enumerate(header)
-                            if h in ("S INITIAL", "STOCK INITIAL", "STOCK INICIAL", "S INICIAL")), 2)
-        entry_col = col_contains("ENTREE", default=3)
-        sortie_col = col_contains("SORTIE", default=5)
-        closing_col = next((j for j, h in enumerate(header)
-                            if h in ("S FINAL", "STOCK FINAL", "STOCK FINAL.")), 6)
-        max_col = max(product_col, unit_col, opening_col, entry_col, sortie_col, closing_col) + 1
-        for row in ws.iter_rows(min_row=header_idx + 2, max_col=max_col, values_only=True):
-            product = row[product_col] if product_col < len(row) else None
-            if product is None or not str(product).strip(): continue
-            key = norm(product)
-            if key in {"TOTAL", "TOTAUX", "OBSERVATION", "OBSERVATIONS"}: continue
-            get = lambda idx: row[idx] if idx is not None and idx < len(row) else None
-            opening, entry, sortie, closing = map(number, [get(opening_col), get(entry_col), get(sortie_col), get(closing_col)])
-            if any(abs(x) > 1e-12 for x in (opening, entry, sortie, closing)):
-                records.append({"Date": day, "Produit Stock": str(product).strip(), "Produit clé": key,
-                                "Unité Stock": str(get(unit_col) or "").strip(), "Stock initial": opening,
-                                "Entrée Stock": entry, "Sortie Stock": sortie, "Stock final": closing,
-                                "Feuille": ws.title})
+        table_rows = []
+
+        def flush_table(header, data_rows, day, table_no):
+            if header is None: return
+            headers = [norm(v) for v in header]
+            def find_col(pred, default=None):
+                return next((j for j, h in enumerate(headers) if pred(h)), default)
+            product_col = find_col(lambda h: "DESIGNATION" in h or "NOMBRE" in h, 0)
+            unit_col = find_col(lambda h: h in ("U M", "UM", "UNITE", "UNIDAD"), 1)
+            opening_col = find_col(lambda h: "INITIAL" in h or "INICIAL" in h, 2)
+            entry_col = find_col(lambda h: "ENTREE" in h or "ENTRADA" in h, 3)
+            sortie_col = find_col(lambda h: "SORTIE" in h or "SALIDA" in h, 5)
+            closing_col = find_col(lambda h: "FINAL" in h, 6)
+            if sortie_col is None or product_col is None:
+                notes.append(f"{ws.title} / tableau {table_no}: colonne produit ou sortie introuvable")
+                return
+            if day is None:
+                notes.append(f"{ws.title} / tableau {table_no}: date introuvable")
+                return
+            for row_no, row in data_rows:
+                get = lambda idx: row[idx] if idx is not None and idx < len(row) else None
+                product = get(product_col)
+                if product is None or not str(product).strip():
+                    continue
+                key = norm(product)
+                if key in {"TOTAL", "TOTAUX", "OBSERVATION", "OBSERVATIONS", "DESIGNATIONS"}:
+                    continue
+                opening, entry, sortie, closing = map(number, [get(opening_col), get(entry_col), get(sortie_col), get(closing_col)])
+                if any(abs(x) > 1e-12 for x in (opening, entry, sortie, closing)):
+                    records.append({"Date": day, "Produit Stock": str(product).strip(), "Produit clé": key,
+                                    "Unité Stock": str(get(unit_col) or "").strip(), "Stock initial": opening,
+                                    "Entrée Stock": entry, "Sortie Stock": sortie, "Stock final": closing,
+                                    "Feuille": ws.title, "Ligne Excel": row_no})
+
+        table_no = 0
+        for row_no, row in enumerate(rows, start=1):
+            vals = tuple(row) if row else tuple()
+            joined = " ".join(norm(v) for v in vals if v is not None)
+            is_header = "DESIGNATION" in joined and ("SORTIE" in joined or "SALIDA" in joined)
+            if is_header:
+                if current_header is not None:
+                    flush_table(current_header, table_rows, current_day, table_no)
+                current_header = vals
+                table_rows = []
+                table_no += 1
+            elif current_header is not None:
+                # stop at a clearly separate report/footer section only when another header is found;
+                # blank lines are retained harmlessly and ignored by the product check.
+                table_rows.append((row_no, vals))
+        if current_header is not None:
+            flush_table(current_header, table_rows, current_day, table_no)
+        elif ws.max_row:
+            notes.append(f"{ws.title}: aucun tableau Stock reconnu (en-tête DESIGNATIONS / SORTIE)")
+
     wb.close()
     df = pd.DataFrame(records)
     if not df.empty:
         duplicates = df.groupby(["Date", "Produit clé"]).size()
-        for (d, p), n in duplicates[duplicates > 1].items():
-            notes.append(f"{d:%d/%m/%Y} — {p}: {n} lignes Stock pour le même produit (quantités additionnées).")
+        for (d, product), n in duplicates[duplicates > 1].items():
+            notes.append(f"{d:%d/%m/%Y} — {product}: {n} lignes Stock trouvées (elles seront additionnées).")
     return df, notes
 
-
 def load_conso(upload):
+    """Read Campogest detail sheets, accept common header variants, and aggregate early."""
     raw = upload.getvalue()
-    engine = "xlrd" if upload.name.lower().endswith(".xls") else None
-    # Campogest files may contain a pivot/summary sheet before the real data sheet.
-    # Read every sheet and keep only sheets containing the required detail columns.
-    sheets = pd.read_excel(io.BytesIO(raw), sheet_name=None, engine=engine)
-    required = ["FechaActuacion", "CodigoFinca", "Nombre", "Consumo"]
-    valid = []
-    inspected = []
-    for sheet_name, frame in sheets.items():
-        frame.columns = [str(c).strip() for c in frame.columns]
-        inspected.append(f"{sheet_name}: {', '.join(frame.columns.astype(str))}")
-        if all(c in frame.columns for c in required):
-            valid.append(frame)
-    if not valid:
-        raise ValueError(
-            "Aucune feuille Campogest ne contient les colonnes requises "
-            f"({', '.join(required)}). Feuilles détectées : " + " | ".join(inspected)
-        )
-    data = pd.concat(valid, ignore_index=True)
-    data.columns = [str(c).strip() for c in data.columns]
-    data["Date"] = pd.to_datetime(data["FechaActuacion"], errors="coerce", dayfirst=True).dt.normalize()
-    data["Ferme"] = data["CodigoFinca"].fillna("").astype(str).str.strip().str.upper()
-    data["Produit Campogest"] = data["Nombre"].fillna("").astype(str).str.strip()
-    data["Produit clé"] = data["Produit Campogest"].map(norm)
-    data["Consommation"] = pd.to_numeric(data["Consumo"], errors="coerce").fillna(0.0)
-    data["Unité Campogest"] = data["CodigoUnidadMedida"].fillna("").astype(str).str.strip() if "CodigoUnidadMedida" in data else ""
-    data["Type Campogest"] = data["TipoActuacion"].fillna("").astype(str).str.strip() if "TipoActuacion" in data else ""
-    return data[data["Date"].notna() & data["Produit clé"].ne("")].copy()
-
+    engine = "xlrd" if upload.name.lower().endswith(".xls") else "openpyxl"
+    book = pd.ExcelFile(io.BytesIO(raw), engine=engine)
+    required_aliases = {
+        "FechaActuacion": {"FECHAACTUACION", "FECHA ACTUACION", "FECHA", "DATE", "FECHA ACTUACION"},
+        "CodigoFinca": {"CODIGOFINCA", "CODIGO FINCA", "FINCA", "CODIGO EXPLOTACION", "FARM"},
+        "Nombre": {"NOMBRE", "NOMBRE PRODUCTO", "PRODUCTO", "ARTICULO", "ARTICULO NOMBRE"},
+        "Consumo": {"CONSUMO", "CANTIDAD", "CANTIDAD CONSUMIDA", "QUANTITY"},
+    }
+    optional_aliases = {
+        "CodigoUnidadMedida": {"CODIGOUNIDADMEDIDA", "CODIGO UNIDAD MEDIDA", "UNIDAD", "UM"},
+        "TipoActuacion": {"TIPOACTUACION", "TIPO ACTUACION", "TIPO"},
+        "Codigo1": {"CODIGO1", "CODIGO", "COD PRODUCTO", "CODIGOPRODUCTO"},
+    }
+    frames, notes = [], []
+    for sheet_name in book.sheet_names:
+        try:
+            header = pd.read_excel(book, sheet_name=sheet_name, nrows=0)
+            original = list(header.columns)
+            normalized = {norm(c).replace(" ", ""): c for c in original}
+            mapping = {}
+            for target, aliases in required_aliases.items():
+                found = next((normalized.get(norm(a).replace(" ", "")) for a in aliases
+                              if normalized.get(norm(a).replace(" ", "")) is not None), None)
+                if found is None: break
+                mapping[target] = found
+            if len(mapping) != 4:
+                notes.append(f"{sheet_name}: feuille ignorée, colonnes obligatoires non reconnues")
+                continue
+            for target, aliases in optional_aliases.items():
+                found = next((normalized.get(norm(a).replace(" ", "")) for a in aliases
+                              if normalized.get(norm(a).replace(" ", "")) is not None), None)
+                if found is not None: mapping[target] = found
+            selected = list(dict.fromkeys(mapping.values()))
+            frame = pd.read_excel(book, sheet_name=sheet_name, usecols=selected)
+            frame = frame.rename(columns={source: target for target, source in mapping.items()})
+            frame["Date"] = pd.to_datetime(frame["FechaActuacion"], errors="coerce", dayfirst=True).dt.normalize()
+            frame["Ferme"] = frame["CodigoFinca"].fillna("").astype(str).str.strip().str.upper()
+            frame["Produit Campogest"] = frame["Nombre"].fillna("").astype(str).str.strip()
+            frame["Produit clé"] = frame["Produit Campogest"].map(norm)
+            frame["Consommation"] = pd.to_numeric(frame["Consumo"].astype(str).str.replace(",", ".", regex=False), errors="coerce").fillna(0.0)
+            frame["Unité Campogest"] = frame["CodigoUnidadMedida"].fillna("").astype(str).str.strip() if "CodigoUnidadMedida" in frame else ""
+            frame["Type Campogest"] = frame["TipoActuacion"].fillna("").astype(str).str.strip() if "TipoActuacion" in frame else ""
+            frame["Codigo1"] = frame["Codigo1"].fillna("").astype(str).str.strip() if "Codigo1" in frame else ""
+            frame = frame[frame["Date"].notna() & frame["Produit clé"].ne("") & frame["Ferme"].ne("")]
+            if not frame.empty: frames.append(frame[["Date", "Ferme", "Produit Campogest", "Produit clé", "Consommation", "Unité Campogest", "Type Campogest", "Codigo1"]])
+            notes.append(f"{sheet_name}: {len(frame):,} lignes détaillées retenues".replace(",", " "))
+        except Exception as exc:
+            notes.append(f"{sheet_name}: erreur de lecture — {exc}")
+    book.close()
+    if not frames:
+        raise ValueError("Aucune feuille Campogest exploitable. " + " | ".join(notes))
+    data = pd.concat(frames, ignore_index=True)
+    data.attrs["notes"] = notes
+    return data
 
 def split_aliases(value):
     """Read several Campogest names stored in one CSV cell, separated by ; or newlines."""
@@ -496,8 +540,11 @@ if page == "Import des fichiers":
     if ss.conso is not None:
         st.write("Fermes détectées : " + ", ".join(sorted(ss.conso["Ferme"].unique())))
     if ss.stock is not None and ss.stock[1]:
-        with st.expander(f"Avertissements de lecture Stock ({len(ss.stock[1])})"):
-            st.write(ss.stock[1][:150])
+        with st.expander(f"Diagnostic Stock ({len(ss.stock[1])})"):
+            st.write(ss.stock[1][:250])
+    if ss.conso is not None and ss.conso.attrs.get("notes"):
+        with st.expander(f"Diagnostic Campogest ({len(ss.conso.attrs['notes'])})"):
+            st.write(ss.conso.attrs["notes"][:250])
 
 ready = ss.stock is not None and ss.conso is not None
 if ready:
@@ -507,30 +554,19 @@ if ready:
         if ss.farm not in farms: ss.farm = farms[0]
         farm = st.selectbox("Ferme", farms, key="farm")
         conso_farm = conso_data[conso_data["Ferme"].eq(farm)].copy()
-        periods = sorted(conso_farm["Date"].dt.to_period("M").unique())
-        if ss.period not in periods: ss.period = periods[-1]
-        period = st.selectbox("Mois à contrôler", periods, key="period", format_func=lambda p: p.strftime("%m/%Y"))
-        month_start = period.to_timestamp().date()
-        month_end = (period + 1).to_timestamp().date() - pd.Timedelta(days=1)
-        default_end = min(conso_farm["Date"].max().date(), month_end)
-
-        # L'utilisateur choisit librement les deux dates dans le mois sélectionné.
-        if not ss.start_date or not month_start <= ss.start_date <= month_end:
-            ss.start_date = month_start
-        if not ss.control or not month_start <= ss.control <= month_end:
-            ss.control = max(month_start, default_end)
-        if ss.control < ss.start_date:
-            ss.control = ss.start_date
-
+        st.sidebar.caption("Le fichier Stock chargé doit correspondre à la ferme sélectionnée.")
+        # Select a free date range across the full available Campogest period.
+        data_min = min(conso_farm["Date"].min().date(), stock_data["Date"].min().date())
+        data_max = max(conso_farm["Date"].max().date(), stock_data["Date"].max().date())
+        if not ss.start_date or not data_min <= ss.start_date <= data_max:
+            ss.start_date = data_min
+        if not ss.control or not data_min <= ss.control <= data_max:
+            ss.control = data_max
+        if ss.control < ss.start_date: ss.control = ss.start_date
         date_cols = st.columns(2)
-        start_date = date_cols[0].date_input(
-            "Date début", key="start_date", min_value=month_start, max_value=month_end
-        )
-        if ss.control < start_date:
-            ss.control = start_date
-        control = date_cols[1].date_input(
-            "Date fin", key="control", min_value=start_date, max_value=month_end
-        )
+        start_date = date_cols[0].date_input("Date début", key="start_date", min_value=data_min, max_value=data_max)
+        if ss.control < start_date: ss.control = start_date
+        control = date_cols[1].date_input("Date fin", key="control", min_value=start_date, max_value=data_max)
     # One shared catalogue for every farm: product mode and aliases are not farm-specific.
     catalogue_signature = (ss.names.get("stock"), ss.names.get("conso"))
     if ss.get("catalogue_signature") != catalogue_signature or "catalogue" not in ss:
@@ -640,7 +676,7 @@ if page == "Rapports et export Excel" and res:
         for sheet, d in (("Anomalies", anomalies), ("Resume FIFO", fifo_summary), ("Stock période", stock_month), ("Campogest période", conso_month),
                          ("Suivi FIFO", fifo_tracking), ("A definir", undefined), ("Catalogue", used)):
             d.to_excel(writer, sheet_name=sheet, index=False)
-    st.download_button("Télécharger le rapport Excel", out.getvalue(), f"Controle_{farm}_{month_start:%Y_%m}_au_{control:%Y%m%d}.xlsx",
+    st.download_button("Télécharger le rapport Excel", out.getvalue(), f"Controle_{farm}_{start_date:%Y%m%d}_au_{control:%Y%m%d}.xlsx",
                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 elif ready and not res and page not in ("Dashboard", "Analyse Stock vs Campogest", "Import des fichiers", "Catalogue produits", "Paramètres"):
     st.info("Aucun résultat : lancez l'analyse depuis le Dashboard.")
